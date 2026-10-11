@@ -1,15 +1,59 @@
 # RoboPilot
 
 A robotics navigation simulator being built as a learning and portfolio project.
-**Milestone 1 is implemented:** a fixed 12×12 map, A* shortest-path planning,
-FastAPI endpoints, and automated Python tests. The frontend, animation, and
-natural-language commands are future milestones.
+**Milestones 1 and 2 are implemented:** a fixed 12×12 map, A* shortest-path planning,
+FastAPI endpoints, and an interactive React/TypeScript frontend with animated
+navigation, destination buttons, route statistics, reset, and error recovery.
+Natural-language commands are a future milestone.
 
-**No OpenAI API key, external service, or database is needed to run this backend.**
+**No OpenAI API key, external service, or database is needed to run the simulator.**
 Internet access is needed only to install dependencies (and to load the CDN-hosted
 assets used by FastAPI's interactive documentation).
 
-## Setup
+## Launch the simulator (two terminals)
+
+Prerequisites: Python 3.11+ and Node.js 24+ (includes npm). Node and npm are reusable
+across projects; each project's React/Vite packages stay in its own `node_modules`.
+If you use [nvm](https://github.com/nvm-sh/nvm), `nvm install 24` installs Node and
+`nvm alias default 24` selects it for new terminals. The frontend `.nvmrc` records
+the required major version. This workspace already has nvm and Node installed.
+In an existing terminal, run `source ~/.nvm/nvm.sh` if `npm` is not found.
+
+**Terminal 1 — backend** (using the existing environment):
+
+```bash
+cd /home/alan/repos/robopilot/backend
+source .venv/bin/activate
+python -m uvicorn app.main:app --reload
+```
+
+**Terminal 2 — frontend:**
+
+```bash
+cd /home/alan/repos/robopilot/frontend
+npm ci
+npm run dev
+```
+
+Adjust the repository path for a different checkout. `npm ci` installs the exact
+versions from `package-lock.json`; repeat it after dependency changes, not on every
+launch. Open **http://127.0.0.1:5173**. Keep both terminals running; Ctrl+C stops each
+server. If port 8000 is already serving RoboPilot, use that existing backend.
+
+Choose a destination to plan and animate a route. The numbered map markers match
+the labeled destination buttons. Each move takes 200 ms. Subsequent routes start
+at the robot's current position. Reset cancels pending navigation and restores the
+original position. Destination buttons are disabled while planning/moving; reset
+remains available. Errors appear in the control panel. If the backend was stopped,
+restart it and retry the connection or select a destination again.
+
+Vite proxies `/api` requests to `http://127.0.0.1:8000`. This keeps browser requests
+on one origin and requires no backend API or CORS changes. The development server
+uses port 5173 strictly, so a busy port produces a clear error instead of silently
+switching. `npm run preview` serves the built app on port 4173 with the same proxy;
+it also requires the backend. Public deployment is outside this milestone.
+
+## Backend setup on a fresh checkout
 
 Use Python 3.11 or newer. From the repository root on Linux/macOS:
 
@@ -39,6 +83,28 @@ Open <http://127.0.0.1:8000/docs> to explore the API. Expand an endpoint, click
 when you edit Python files. Stop it with Ctrl+C.
 
 ## Test
+
+Frontend checks, from `frontend/`:
+
+```bash
+npm test
+npm run build
+```
+
+`npm test` uses Node's built-in test runner without adding a testing framework.
+It checks the navigation state transitions (movement, arrival, reset, and errors)
+and HTTP requests/error messages using mocked `fetch`. These lightweight tests
+do not render React. `npm run build` checks TypeScript and creates `dist/` with Vite.
+
+Milestone 2 verification: **14 frontend tests passed**, the TypeScript/Vite build
+passed, and all **38 backend tests passed**. Separate temporary Chromium checks
+verified live navigation to all destinations, zero-step arrival, reset during
+movement and pending requests, API error recovery, map retry, and a 375px-wide
+layout without horizontal overflow. The browser tool is not a project dependency.
+
+Manual browser checks: navigate to all destinations; select the current destination
+for a zero-step route; reset during movement; stop the backend and request a route;
+restart it and retry; check the layout at a narrow window width.
 
 From `backend/`, with the virtual environment activated:
 
@@ -169,7 +235,38 @@ movement, rather than insisting on one particular route.
 
 ## Next milestones (not implemented)
 
-2. React/TypeScript grid, destination controls, animation, reset.
 3. Backend-only OpenAI command interpretation; destination buttons still work
    without an API key.
 4. Portfolio polish, lightweight frontend checks, and demo recording.
+
+## Understanding the frontend
+
+- `frontend/src/main.tsx` mounts React into the `root` element in `index.html`.
+- `frontend/src/App.tsx` is the main component: it loads the map, shows destination
+  controls and status, requests routes, and advances animation with a timer.
+- `frontend/src/Grid.tsx` draws the map using CSS Grid, marks obstacles and numbered
+  destinations, highlights the route, and positions the robot. `RobotIcon` is an
+  inline SVG, so there is no icon dependency or remote image request.
+- `frontend/src/types.ts` describes the map, positions, destinations, and route
+  responses. These TypeScript interfaces mirror the backend's Pydantic models.
+  They catch mistakes during development; they do not validate incoming JSON at runtime.
+- `frontend/src/api.ts` contains `getMap()` and `planRoute()`. Browser `fetch()`
+  sends HTTP requests; `JSON.stringify()` turns a JavaScript object into the POST
+  body. `response.json()` converts FastAPI's JSON back into an object. We explicitly
+  check `response.ok` because HTTP errors do not automatically make `fetch` throw.
+- `frontend/src/navigation.ts` defines the state and `navigationReducer()`. An
+  action such as `planned`, `tick`, or `reset` produces the next state. React renders
+  again when that state changes; no direct DOM updates are needed.
+- `frontend/src/styles.css` supplies the responsive layout and robot transitions.
+- `frontend/vite.config.ts` configures the local API proxy. Vite handles TypeScript
+  and JSX transformation; no extra React plugin is required for this small app.
+- `frontend/tests/` contains the lightweight API and navigation tests.
+
+`useEffect` manages work outside rendering: map loading and animation timers.
+Its cleanup cancels old timers/requests. `useRef` keeps the active AbortController
+without triggering renders. Reset aborts its request, and callbacks check the signal
+before accepting a result, so an older response cannot restart a cancelled route.
+Requests time out after 10 seconds with recovery instructions.
+
+The request flow is: **React → fetch → Vite proxy → FastAPI → A* → JSON → React**.
+FastAPI computes the path; React plays it back. No LLM or API key is involved.
