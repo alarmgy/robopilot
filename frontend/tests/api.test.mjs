@@ -50,3 +50,15 @@ test('abort errors remain recognizable', async t => {
   t.mock.method(globalThis, 'fetch', async () => { throw error })
   await assert.rejects(getMap(controller.signal), { name: 'AbortError' })
 })
+
+test('command request sends text and current position to backend only', async t => {
+  const { commandRoute } = await import('../src/api.ts')
+  const start = { row: 1, col: 1 }
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, '/api/command')
+    assert.equal(options.method, 'POST')
+    assert.deepEqual(JSON.parse(options.body), { start, command: 'recharge' })
+    return Response.json({ destination_id: 'charging_station', path: [start], steps: 0 })
+  })
+  assert.equal((await commandRoute(start, 'recharge', new AbortController().signal)).destination_id, 'charging_station')
+})

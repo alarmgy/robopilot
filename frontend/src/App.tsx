@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
-import { getMap, planRoute } from './api.ts'
+import { commandRoute, getMap, planRoute } from './api.ts'
 import { Grid, RobotIcon } from './Grid.tsx'
 import { initialState, navigationReducer } from './navigation.ts'
 import type { Destination, RobotStatus } from './types.ts'
@@ -11,6 +11,7 @@ const labels: Record<RobotStatus, string> = {
 
 export default function App() {
   const [state, dispatch] = useReducer(navigationReducer, initialState)
+  const [command, setCommand] = useState('')
   const [loadAttempt, setLoadAttempt] = useState(0)
   const request = useRef<AbortController | null>(null)
   const { map, position, destination, status, path, step, error } = state
@@ -42,7 +43,7 @@ export default function App() {
 
   useEffect(() => () => request.current?.abort(), [])
 
-  async function navigate(target: Destination) {
+  async function navigate(target: Destination | null) {
     if (!position || busy) return
     request.current?.abort()
     const controller = new AbortController()
@@ -55,7 +56,9 @@ export default function App() {
       }
     }, 10000)
     try {
-      const result = await planRoute(position, target.id, controller.signal)
+      const result = target
+        ? await planRoute(position, target.id, controller.signal)
+        : await commandRoute(position, command.trim(), controller.signal)
       // Reset can happen while fetch is pending; old results must be ignored.
       if (!controller.signal.aborted) dispatch({ type: 'planned', route: result })
     } catch (reason) {
@@ -67,6 +70,7 @@ export default function App() {
 
   function reset() {
     request.current?.abort()
+    setCommand('')
     dispatch({ type: 'reset' })
   }
 
@@ -90,6 +94,13 @@ export default function App() {
         </section>
         <aside className="control-panel" aria-label="Navigation controls">
           <section className="mission-panel"><p className="eyebrow">MISSION CONTROL</p><h2>Where to?</h2><p className="helper">Select a station to start navigation.</p>
+            <form className="command-form" onSubmit={event => { event.preventDefault(); if (command.trim()) void navigate(null) }}>
+              <label htmlFor="command">Or describe your destination</label>
+              <input id="command" value={command} onChange={event => setCommand(event.target.value)}
+                placeholder="Take me to the charging station" maxLength={500} disabled={!map || busy} required />
+              <button type="submit" disabled={!map || busy || !command.trim()}>Navigate with AI</button>
+              <small>AI needs a backend API key. Destination buttons always work.</small>
+            </form>
             <div className="destinations">
               {map?.destinations.map((target, index) => <button key={target.id} disabled={busy}
                 className={`destination-button${destination?.id === target.id ? ' selected' : ''}`}

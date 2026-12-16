@@ -49,3 +49,13 @@ test('errors preserve the robot position and allow retry', () => {
   assert.equal(state.error, null)
   assert.equal(state.status, 'planning')
 })
+
+test('AI planning resolves the selected destination and uses normal animation', () => {
+  let state = reduce(ready(), { type: 'plan', destination: null })
+  assert.equal(state.destination, null)
+  state = reduce(state, { type: 'planned', route })
+  assert.deepEqual(state.destination, map.destinations[0])
+  assert.equal(state.status, 'moving')
+  state = reduce(state, { type: 'tick' })
+  assert.deepEqual(state.position, route.path[1])
+})

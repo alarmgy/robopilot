@@ -3,7 +3,8 @@
 from fastapi import FastAPI, HTTPException
 
 from app import grid
-from app.models import MapResponse, PlanRequest, PlanResponse, Position
+from app.commands import interpret_command
+from app.models import CommandRequest, MapResponse, PlanRequest, PlanResponse, Position
 from app.pathfinding import find_path
 
 app = FastAPI(
@@ -52,3 +53,15 @@ def plan_route(request: PlanRequest) -> PlanResponse:
         path=[Position(row=row, col=col) for row, col in path],
         steps=len(path) - 1,
     )
+
+
+@app.post("/api/command", response_model=PlanResponse)
+def command_route(request: CommandRequest) -> PlanResponse:
+    """Interpret a destination, then use exactly the same planner as the buttons."""
+    start = (request.start.row, request.start.col)
+    if not (0 <= start[0] < grid.ROWS and 0 <= start[1] < grid.COLS):
+        raise HTTPException(422, "Start is outside the grid.")
+    if start in grid.OBSTACLES:
+        raise HTTPException(422, "Start is an obstacle.")
+    destination_id = interpret_command(request.command)
+    return plan_route(PlanRequest(start=request.start, destination_id=destination_id))

@@ -18,7 +18,7 @@ export const initialState: NavigationState = {
 type Action =
   | { type: 'load' }
   | { type: 'loaded'; map: GridMap }
-  | { type: 'plan'; destination: Destination }
+  | { type: 'plan'; destination: Destination | null }
   | { type: 'planned'; route: PlanResponse }
   | { type: 'tick' }
   | { type: 'error'; message: string }
@@ -33,7 +33,7 @@ export function navigationReducer(state: NavigationState, action: Action): Navig
       return { ...state, destination: action.destination, path: [], step: 0, status: 'planning', error: null }
     case 'planned':
       if (state.status !== 'planning') return state
-      return { ...state, path: action.route.path, position: action.route.path[0], step: 0,
+      return { ...state, destination: state.map?.destinations.find(target => target.id === action.route.destination_id) ?? state.destination, path: action.route.path, position: action.route.path[0], step: 0,
         status: action.route.steps === 0 ? 'arrived' : 'moving' }
     case 'tick': {
       if (state.status !== 'moving') return state

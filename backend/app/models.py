@@ -37,3 +37,10 @@ class PlanResponse(BaseModel):
     destination_id: str
     path: list[Position]
     steps: int
+
+
+class CommandRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    start: Position
+    command: str = Field(min_length=1, max_length=500)

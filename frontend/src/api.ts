@@ -35,3 +35,12 @@ export function planRoute(start: Position, destinationId: string, signal: AbortS
     signal,
   })
 }
+
+export function commandRoute(start: Position, command: string, signal: AbortSignal): Promise<PlanResponse> {
+  return request('/api/command', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ start, command }),
+    signal,
+  })
+}

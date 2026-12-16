@@ -1,14 +1,14 @@
 # RoboPilot
 
-A robotics navigation simulator being built as a learning and portfolio project.
-**Milestones 1 and 2 are implemented:** a fixed 12×12 map, A* shortest-path planning,
+RoboPilot starts with a robotics navigation simulator. Its long-term goal is to plan, simulate, and execute validated autonomous routines for Botball robots.
+**Milestones 1–3 are implemented:** a fixed 12×12 map, A* shortest-path planning,
 FastAPI endpoints, and an interactive React/TypeScript frontend with animated
 navigation, destination buttons, route statistics, reset, and error recovery.
-Natural-language commands are a future milestone.
+Natural-language commands use a backend-only OpenAI integration.
 
-**No OpenAI API key, external service, or database is needed to run the simulator.**
-Internet access is needed only to install dependencies (and to load the CDN-hosted
-assets used by FastAPI's interactive documentation).
+**Destination-button navigation requires no API key. AI commands require a backend OpenAI API key. No database is used.**
+Internet access is needed for AI commands, installing dependencies, and the CDN-hosted
+assets used by FastAPI's interactive documentation.
 
 ## Launch the simulator (two terminals)
 
@@ -16,7 +16,7 @@ Prerequisites: Python 3.11+ and Node.js 24+ (includes npm). Node and npm are reu
 across projects; each project's React/Vite packages stay in its own `node_modules`.
 If you use [nvm](https://github.com/nvm-sh/nvm), `nvm install 24` installs Node and
 `nvm alias default 24` selects it for new terminals. The frontend `.nvmrc` records
-the required major version. This workspace already has nvm and Node installed.
+the required major version.
 In an existing terminal, run `source ~/.nvm/nvm.sh` if `npm` is not found.
 
 **Terminal 1 — backend** (using the existing environment):
@@ -233,11 +233,13 @@ That property lets A* find a shortest path even when obstacles force a detour.
 Equal-length paths can exist. Tests primarily check optimal length and valid
 movement, rather than insisting on one particular route.
 
-## Next milestones (not implemented)
+## Project direction
 
-3. Backend-only OpenAI command interpretation; destination buttons still work
-   without an API key.
-4. Portfolio polish, lightweight frontend checks, and demo recording.
+The next product milestone is a repeatable simulation run with a saved trace.
+See the [roadmap](docs/ROADMAP.md) for physical and competition milestones,
+[architecture](docs/ARCHITECTURE.md) for system boundaries,
+[progress](docs/PROGRESS.md) for the current verification record,
+[decisions](docs/DECISIONS.md) for rationale, and [AGENTS.md](AGENTS.md) for the development workflow.
 
 ## Understanding the frontend
 
@@ -269,4 +271,90 @@ before accepting a result, so an older response cannot restart a cancelled route
 Requests time out after 10 seconds with recovery instructions.
 
 The request flow is: **React → fetch → Vite proxy → FastAPI → A* → JSON → React**.
-FastAPI computes the path; React plays it back. No LLM or API key is involved.
+FastAPI computes the path; React plays it back. Destination-button requests do not involve an LLM or API key.
+
+
+## Milestone 3: natural-language navigation
+
+Update backend dependencies, then configure the optional AI feature:
+
+```bash
+cd /home/alan/repos/robopilot/backend
+source .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+cp -n .env.example .env
+```
+
+Edit `backend/.env` locally and enter your key as `OPENAI_API_KEY=...`.
+Do not paste the key into chat or put it in frontend files. `.env` is ignored by
+Git; `.env.example` contains only placeholders. Existing environment variables
+have priority over `.env`. The default `OPENAI_MODEL` is `gpt-4.1-mini`; changing
+it requires a model supporting Responses API Structured Outputs.
+
+Restart FastAPI after changing `.env`:
+
+```bash
+python -m uvicorn app.main:app --reload
+```
+
+In a second terminal, run the frontend as before:
+
+```bash
+source ~/.nvm/nvm.sh
+cd /home/alan/repos/robopilot/frontend
+npm run dev
+```
+
+Open http://127.0.0.1:5173. Enter “Take me to the laboratory” or “I need to recharge”
+and select **Navigate with AI**. The resolved destination appears in the existing
+status panel and uses the same animation as the buttons. Only single-destination
+commands are supported. Ambiguous, multi-stop, unrelated, and unknown-destination
+requests should produce an error without moving the robot. Reset cancels pending
+results; cancelling in the browser does not guarantee cancellation of a provider
+request already in progress.
+
+### Request flow
+
+`POST /api/command` accepts:
+
+```json
+{"start":{"row":1,"col":1},"command":"Take me to the laboratory"}
+```
+
+1. `CommandRequest` validates a nonblank command of at most 500 characters.
+   `command_route()` also checks the starting cell before spending an API call.
+2. `interpret_command()` in `backend/app/commands.py` calls the OpenAI Python SDK's
+   `client.responses.parse()`. The request includes fixed interpretation instructions,
+   the user's text in a separate user message, and `text_format=NavigationIntent`.
+3. The SDK converts that Pydantic model into a strict JSON schema and validates
+   the returned JSON. `destination_id` must be `charging_station`, `lab`, `storage`,
+   or null; additional fields are forbidden. Null means unsupported. Refusals,
+   incomplete responses, and invalid output are handled separately.
+4. `command_route()` passes the resulting ID and original position into
+   `plan_route(PlanRequest(...))`, the same function used by destination buttons.
+   The AI supplies no path or executable code; A* computes the path.
+5. The response has the existing `PlanResponse` shape. React resolves the destination
+   label and uses the existing navigation reducer and animation timer.
+
+Structured Outputs validates the shape and allowed values, not whether the model
+understood a particular sentence correctly. The instructions constrain interpretation,
+while the backend remains responsible for map and path validity.
+
+The SDK timeout is 8 seconds with automatic retries disabled. The frontend has a
+10-second timeout. No raw provider errors or credentials are returned to the browser.
+Missing/rejected credentials and rate limits return 503, provider/invalid-response
+failures return 502, and provider timeouts return 504. Unsupported commands return
+422. Destination buttons remain usable after any AI error. Responses use `store=False`.
+
+### Tests
+
+`python -m pytest -q` runs **65 backend tests**, including 27 command tests with a
+mock HTTP transport under the real OpenAI SDK. They verify strict schema generation,
+parsed output validation, all destination IDs, unsupported results, invalid inputs,
+refusals, incomplete responses, missing keys, provider errors, and identical A* routes.
+No test makes a paid API request. Mocked tests cannot verify live model interpretation.
+
+`npm test` checks the existing behavior plus command payloads and resolving the AI's
+chosen destination. `npm run build` performs TypeScript and production-build checks.
+
+Reference: [OpenAI Structured Outputs documentation](https://developers.openai.com/api/docs/guides/structured-outputs).
