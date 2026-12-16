@@ -17,3 +17,8 @@ Run a supervised motion experiment while simulated replay takes shape. Alternati
 ## 004 Treat A* imitation as a bounded experiment
 **Status:** Proposed in the expanded product context.
 Keep the earlier learning goals and reduced time budget. Compare imitation to the expert and a greedy baseline. Use the failure analysis to learn how offline accuracy relates to rollout performance. Promote a learned component into the product only if its intended use and measurable benefit are clear.
+
+## 005 Preplan ordered missions before simulation
+**Status** — Owner approved the additive endpoint and full preplanning. Implemented in 13310c3 and bd87638.
+
+Planning each stop on arrival would let a late error strand the rover after partial execution. On the fixed map we can cheaply validate and plan up to ten stops first. Preserve request order and count repeated destinations even when distance is zero. The browser checks paths and uses cumulative end indices for progress. An explicit local grammar keeps demonstrations reproducible without provider access. Revisit preplanning for dynamic obstacles or measured robot state. The 200 ms tick is a playback convention.

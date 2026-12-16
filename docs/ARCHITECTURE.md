@@ -7,7 +7,8 @@ React and TypeScript render the 12×12 map and maintain the simulated rover posi
 - `GET /api/map` returns the fixed map and three named destinations from `backend/app/grid.py`.
 - `POST /api/plan` validates the destination and start, runs four-neighbor A*, then returns a path and step count. An unreachable route returns 404.
 - `POST /api/command` validates the start before calling the OpenAI SDK. Structured output resolves a single known destination or an unsupported intent. The same planner computes the route. Invalid provider output is handled as a provider-response error.
-- React animates the returned path using timer ticks and rejects stale results after reset. The API and reducer tests exercise this logic without rendering the UI.
+- `POST /api/mission` accepts either ordered IDs or text. The local sequence parser sends IDs. Free-form input goes through the SDK for structured IDs. The backend checks map membership and preplans every leg using the same planner as single-stop requests. Only complete missions reach playback.
+- React validates segment joins, cells, endpoints and totals. Cumulative step counts mark stop boundaries, including zero-distance visits. React animates the returned path using timer ticks and rejects stale results after reset. The API and reducer tests exercise this logic without rendering the UI.
 
 See README for setup and request examples, and PROGRESS for checks actually run.
 
