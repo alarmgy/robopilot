@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
-import { commandRoute, getMap, planRoute } from './api.ts'
+import { getMap, planMission, planRoute } from './api.ts'
+import { parseSequence, prepareMission, STEP_MS } from './mission.ts'
 import { Grid, RobotIcon } from './Grid.tsx'
 import { initialState, navigationReducer } from './navigation.ts'
 import type { Destination, RobotStatus } from './types.ts'
@@ -14,7 +15,7 @@ export default function App() {
   const [command, setCommand] = useState('')
   const [loadAttempt, setLoadAttempt] = useState(0)
   const request = useRef<AbortController | null>(null)
-  const { map, position, destination, status, path, step, error } = state
+  const { map, position, destination, status, path, step, error, stops } = state
   const busy = status === 'planning' || status === 'moving'
   const steps = path.length ? path.length - 1 : null
 
@@ -37,14 +38,14 @@ export default function App() {
   // One timer per step. Cleanup prevents movement after reset or unmount.
   useEffect(() => {
     if (status !== 'moving') return
-    const timer = window.setTimeout(() => dispatch({ type: 'tick' }), 200)
+    const timer = window.setTimeout(() => dispatch({ type: 'tick' }), STEP_MS)
     return () => window.clearTimeout(timer)
   }, [status, step])
 
   useEffect(() => () => request.current?.abort(), [])
 
-  async function navigate(target: Destination | null) {
-    if (!position || busy) return
+  async function navigate(target: Destination | null, ai = false) {
+    if (!map || !position || busy) return
     request.current?.abort()
     const controller = new AbortController()
     request.current = controller
@@ -56,11 +57,14 @@ export default function App() {
       }
     }, 10000)
     try {
-      const result = target
-        ? await planRoute(position, target.id, controller.signal)
-        : await commandRoute(position, command.trim(), controller.signal)
-      // Reset can happen while fetch is pending; old results must be ignored.
-      if (!controller.signal.aborted) dispatch({ type: 'planned', route: result })
+      if (target) {
+        const route = await planRoute(position, target.id, controller.signal)
+        if (!controller.signal.aborted) dispatch({ type: 'planned', route })
+      } else {
+        const input = ai ? command.trim() : parseSequence(command)
+        const result = await planMission(position, input, controller.signal)
+        if (!controller.signal.aborted) dispatch({ type: 'mission', ...prepareMission(map, position, result) })
+      }
     } catch (reason) {
       if (!controller.signal.aborted) dispatch({ type: 'error', message: reason instanceof Error ? reason.message : 'Unable to plan a route.' })
     } finally {
@@ -81,7 +85,7 @@ export default function App() {
     </header>
     <main>
       <div className="intro"><div><p className="eyebrow">INTERACTIVE SIMULATOR</p><h1>A small robot.<br />A smarter route.</h1>
-        <p className="description">Choose a destination. Watch A* find the shortest way there.</p></div>
+        <p className="description">Choose a station or plan a mission. A* finds a shortest path for each leg.</p></div>
         <span className="algorithm-badge"><span /> A* PATHFINDING</span>
       </div>
       <div className="workspace">
@@ -93,13 +97,14 @@ export default function App() {
           <div className="legend"><span><i className="legend-robot" />Robot</span><span><i className="legend-obstacle" />Obstacle</span><span><i className="legend-route" />Planned route</span><span><i className="legend-target" />Destination</span></div>
         </section>
         <aside className="control-panel" aria-label="Navigation controls">
-          <section className="mission-panel"><p className="eyebrow">MISSION CONTROL</p><h2>Where to?</h2><p className="helper">Select a station to start navigation.</p>
+          <section className="mission-panel"><p className="eyebrow">MISSION CONTROL</p><h2>Where to?</h2><p className="helper">Visit up to 10 stops in order.</p>
             <form className="command-form" onSubmit={event => { event.preventDefault(); if (command.trim()) void navigate(null) }}>
-              <label htmlFor="command">Or describe your destination</label>
+              <label htmlFor="command">Mission command</label>
               <input id="command" value={command} onChange={event => setCommand(event.target.value)}
-                placeholder="Take me to the charging station" maxLength={500} disabled={!map || busy} required />
-              <button type="submit" disabled={!map || busy || !command.trim()}>Navigate with AI</button>
-              <small>AI needs a backend API key. Destination buttons always work.</small>
+                placeholder="Visit Lab then Storage then recharge" maxLength={500} disabled={!map || busy} required />
+              <button type="submit" disabled={!map || busy || !command.trim()}>Run sequence</button>
+              <button type="button" disabled={!map || busy || !command.trim()} onClick={() => void navigate(null, true)}>Navigate with AI</button>
+              <small>Separate stations with “then” for key-free playback. Free-form AI needs a backend key.</small>
             </form>
             <div className="destinations">
               {map?.destinations.map((target, index) => <button key={target.id} disabled={busy}
@@ -108,8 +113,12 @@ export default function App() {
                 <span className="destination-number">{index + 1}</span><span className="destination-copy"><strong>{target.name}</strong><small>ROW {String(target.position.row).padStart(2, '0')} / COL {String(target.position.col).padStart(2, '0')}</small></span><span aria-hidden="true">↗</span>
               </button>)}
             </div>
-            <div className={`status status-${status}`} role="status"><span className="status-dot" />{labels[status]}</div>
-            <dl className="telemetry"><div><dt>Destination</dt><dd>{destination?.name ?? 'Not selected'}</dd></div><div><dt>Route length</dt><dd>{steps === null ? '—' : `${steps} steps`}</dd></div><div><dt>Steps completed</dt><dd>{steps === null ? '—' : `${step} / ${steps}`}</dd></div><div><dt>Robot position</dt><dd>{position ? `(${position.row}, ${position.col})` : '—'}</dd></div></dl>
+            <div className={`status status-${status}`} role="status"><span className="status-dot" />{status === 'arrived' && stops.length ? 'Mission complete' : labels[status]}</div>
+            {stops.length > 0 && <div className="itinerary">
+              <strong>{stops.filter(stop => stop.end <= step).length} / {stops.length} stops complete</strong>
+              <div>{stops.map(stop => stop.target.name).join(' → ')}</div>
+            </div>}
+            <dl className="telemetry"><div><dt>Destination</dt><dd>{destination?.name ?? 'Not selected'}</dd></div><div><dt>Route length</dt><dd>{steps === null ? '—' : `${steps} steps`}</dd></div><div><dt>Estimated time</dt><dd>{steps === null ? '—' : (steps * STEP_MS / 1000).toFixed(1) + ' s'}</dd></div><div><dt>Steps completed</dt><dd>{steps === null ? '—' : `${step} / ${steps}`}</dd></div><div><dt>Robot position</dt><dd>{position ? `(${position.row}, ${position.col})` : '—'}</dd></div></dl>
             {path.length > 0 && <progress value={steps === 0 ? 1 : step} max={steps || 1} aria-label="Route progress" />}
             {error && <div className="error" role="alert"><strong>Navigation paused</strong><p>{error}</p>{!map && <button onClick={() => setLoadAttempt(value => value + 1)}>Retry connection</button>}</div>}
             <button className="reset-button" onClick={reset} disabled={!map}><span aria-hidden="true">↺</span> Reset simulation</button>

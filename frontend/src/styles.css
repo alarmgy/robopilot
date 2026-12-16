@@ -69,3 +69,4 @@ footer { display: flex; justify-content: space-between; border-top: 1px solid #d
 .command-form button { border: 0; border-radius: 7px; background: #25584b; color: white; padding: 11px; font-size: 12px; }
 .command-form button:disabled { opacity: .5; }
 .command-form small { color: #748078; font-size: 10px; line-height: 1.5; }
+.itinerary { margin-top: 12px; font-size: 13px; line-height: 1.6; color: #25584b; }

@@ -1,4 +1,4 @@
-import type { GridMap, PlanResponse, Position } from './types.ts'
+import type { GridMap, MissionResponse, PlanResponse, Position } from './types.ts'
 
 async function request<T>(url: string, options: RequestInit): Promise<T> {
   let response: Response
@@ -41,6 +41,16 @@ export function commandRoute(start: Position, command: string, signal: AbortSign
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ start, command }),
+    signal,
+  })
+}
+
+export function planMission(start: Position, input: string | string[], signal: AbortSignal): Promise<MissionResponse> {
+  const objectives = typeof input === 'string' ? { command: input } : { destination_ids: input }
+  return request('/api/mission', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ start, ...objectives }),
     signal,
   })
 }

@@ -14,3 +14,9 @@ export interface PlanResponse {
   steps: number
 }
 export type RobotStatus = 'loading' | 'idle' | 'planning' | 'moving' | 'arrived' | 'error'
+
+export interface MissionResponse {
+  segments: PlanResponse[]
+  total_steps: number
+  estimated_ms: number
+}
