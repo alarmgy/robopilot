@@ -141,3 +141,69 @@ def test_already_there_and_unreachable(setup, monkeypatch):
     assert send(client, start={"row": 1, "col": 10}).json()["steps"] == 0
     monkeypatch.setattr(grid, "OBSTACLES", grid.OBSTACLES | {(0, 1), (2, 1), (1, 0), (1, 2)})
     assert send(client).status_code == 404
+
+
+def mission(client, **fields):
+    return client.post("/api/mission", json={"start": {"row": 1, "col": 1}, **fields})
+
+
+def test_three_stops_and_structured_interpretation(setup, monkeypatch):
+    client, reply, captured = setup
+    ids = ["lab", "storage", "charging_station"]
+    reply["text"] = json.dumps({"destination_ids": ids})
+    result = mission(client, command="Lab then storage then recharge")
+    assert result.status_code == 200
+    assert captured[0]["text"]["format"]["schema"]["required"] == ["destination_ids"]
+    monkeypatch.delenv("OPENAI_API_KEY")
+    assert mission(client, destination_ids=ids).json() == result.json()
+    assert len(captured) == 1
+    data = result.json()
+    assert data["total_steps"] == 41
+    assert data["estimated_ms"] == 8200
+    assert [s["steps"] for s in data["segments"]] == [23, 9, 9]
+    start = {"row": 1, "col": 1}
+    for key, segment in zip(ids, data["segments"], strict=True):
+        assert segment == client.post("/api/plan", json={"start": start, "destination_id": key}).json()
+        start = segment["path"][-1]
+    assert start == {"row": 10, "col": 1}
+
+
+def test_repeat_stops_at_limit(setup):
+    client, _, captured = setup
+    data = mission(client, destination_ids=["lab"] * 10).json()
+    assert [s["steps"] for s in data["segments"]] == [23] + [0] * 9
+    assert data["estimated_ms"] == 4600
+    assert captured == []
+
+
+@pytest.mark.parametrize("fields", [
+    {}, {"command": "  "}, {"command": "lab", "destination_ids": ["lab"]},
+    {"destination_ids": []}, {"destination_ids": ["lab", "moon"]},
+    {"destination_ids": ["lab"] * 11}, {"destination_ids": [True]},
+    {"command": "lab", "start": {"row": 1, "col": 5}},
+    {"command": "lab", "start": {"row": 1, "col": 12}},
+    {"destination_ids": ["lab"], "path": []},
+])
+def test_invalid_mission_before_provider(setup, fields):
+    client, _, captured = setup
+    assert mission(client, **fields).status_code == 422
+    assert captured == []
+
+
+@pytest.mark.parametrize("ids,status", [
+    (None, 422), ([], 502), (["lab", "moon"], 502), (["lab"] * 11, 502), ("lab", 502),
+])
+def test_invalid_mission_interpretation(setup, ids, status):
+    client, reply, _ = setup
+    reply["text"] = json.dumps({"destination_ids": ids})
+    response = mission(client, command="Lab or storage?")
+    assert response.status_code == status
+    assert "segments" not in response.json()
+
+
+def test_second_stop_unreachable_has_no_partial_plan(setup, monkeypatch):
+    client, _, _ = setup
+    monkeypatch.setattr(grid, "OBSTACLES", grid.OBSTACLES | {(9, 10), (11, 10), (10, 9), (10, 11)})
+    result = mission(client, destination_ids=["lab", "storage"])
+    assert result.status_code == 404
+    assert result.json() == {"detail": "No route to stop 2 (storage)."}

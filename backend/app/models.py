@@ -44,3 +44,19 @@ class CommandRequest(BaseModel):
 
     start: Position
     command: str = Field(min_length=1, max_length=500)
+
+
+MAX_STOPS = 10
+
+
+class MissionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    start: Position
+    destination_ids: list[str] = Field(min_length=1, max_length=MAX_STOPS)
+
+
+class MissionResponse(BaseModel):
+    segments: list[PlanResponse]
+    total_steps: int
+    estimated_ms: int
